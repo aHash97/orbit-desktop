@@ -1,4 +1,4 @@
-# Orbit agent guidelines
+# Halo agent guidelines
 
 This file is the single source of truth for every coding agent working in this repository. Agent-specific instruction files must point here and must not duplicate these rules. If this file moves or an agent-specific file is added, removed, or changed, update every pointer in the same change so all agents continue to receive the same guidance.
 

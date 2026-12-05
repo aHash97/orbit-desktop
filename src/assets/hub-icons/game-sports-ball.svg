@@ -1,3 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="12" cy="12" r="9.5"/><path d="M12 2.5v19"/><path d="M2.5 12h19"/><path d="M4.5 4.5c4 4 4 11 0 15"/><path d="M19.5 4.5c-4 4-4 11 0 15"/>
+<svg data-tone="warm" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+  <circle class="hi-fill" cx="12" cy="12" r="9"/>
+  <path class="hi-detail" d="M12 3v18"/>
+  <path class="hi-detail" d="M3 12h18"/>
+  <path class="hi-detail" d="M5.64 5.64c3.4 3.5 3.4 9.22 0 12.72"/>
+  <path class="hi-detail" d="M18.36 5.64c-3.4 3.5-3.4 9.22 0 12.72"/>
 </svg>

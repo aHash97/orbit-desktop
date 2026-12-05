@@ -89,3 +89,32 @@ export function HubIcon({
     </span>
   );
 }
+
+export function HubIconDefs() {
+  return (
+    <svg width="0" height="0" style={{ position: "absolute", pointerEvents: "none" }} aria-hidden="true">
+      <defs>
+        <linearGradient id="hi-grad-cool" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#60d5ff" />
+          <stop offset="100%" stopColor="#5b6cff" />
+        </linearGradient>
+        <linearGradient id="hi-grad-warm" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#fcd34d" />
+          <stop offset="100%" stopColor="#f97316" />
+        </linearGradient>
+        <linearGradient id="hi-grad-violet" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#d8b4fe" />
+          <stop offset="100%" stopColor="#ec4899" />
+        </linearGradient>
+        <linearGradient id="hi-grad-emerald" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#6ee7b7" />
+          <stop offset="100%" stopColor="#0d9488" />
+        </linearGradient>
+        <linearGradient id="hi-grad-rose" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#fda4af" />
+          <stop offset="100%" stopColor="#e11d48" />
+        </linearGradient>
+      </defs>
+    </svg>
+  );
+}

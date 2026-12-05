@@ -18,7 +18,7 @@ pub fn hwnd_of(window: &WebviewWindow) -> Result<HWND, String> {
 
 #[cfg(not(windows))]
 pub fn hwnd_of(_window: &WebviewWindow) -> Result<(), String> {
-    Err("Orbit is Windows-only".into())
+    Err("Halo is Windows-only".into())
 }
 
 #[cfg(windows)]

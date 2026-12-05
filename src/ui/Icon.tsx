@@ -43,6 +43,7 @@ export function Icon({ item }: { item: MenuItem }) {
             opacity="0.92"
           />
         </svg>
+        <span className="folder-pip" />
       </span>
     );
   }

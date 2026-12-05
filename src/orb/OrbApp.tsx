@@ -14,6 +14,7 @@ export function OrbApp() {
   const orbWindow = getCurrentWindow();
   const id = hubIdFromLabel(orbWindow.label);
   const [hub, setHub] = useState<Hub | null>(null);
+  const [iconTheme, setIconTheme] = useState<string>("fluent");
   const [filesOver, setFilesOver] = useState(false);
   const hubRef = useRef<Hub | null>(null);
   const hoverTimer = useRef<number | null>(null);
@@ -26,6 +27,7 @@ export function OrbApp() {
       const nextHub = cfg.hubs.find((h) => h.id === id) ?? null;
       hubRef.current = nextHub;
       setHub(nextHub);
+      setIconTheme(cfg.iconTheme ?? "fluent");
     };
     void api.getConfig().then(apply);
     let un: (() => void) | undefined;
@@ -125,6 +127,7 @@ export function OrbApp() {
 
   return (
     <div
+      data-icon-theme={iconTheme}
       className={`orb ${filesOver ? "files-over" : ""}`}
       style={{ ["--accent" as string]: hub.accent }}
       onPointerEnter={() => {

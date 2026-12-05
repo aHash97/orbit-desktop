@@ -1,11 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { AppConfig, Hub, MenuItem, PieSession } from "./types";
+import type { AppConfig, DockOrientation, Hub, IconTheme, MenuItem, PieSession } from "./types";
 
 export const api = {
   getConfig: () => invoke<AppConfig>("get_config"),
   getIcon: (path: string) => invoke<string>("get_icon", { path }),
   saveSettings: (dwellMs: number, accent: string, autoUpdate: boolean) =>
     invoke<AppConfig>("save_settings", { dwellMs, accent, autoUpdate }),
+  setDockLayout: (dockMode: boolean, dockOrientation: DockOrientation) =>
+    invoke<AppConfig>("set_dock_layout", { dockMode, dockOrientation }),
+  setIconTheme: (iconTheme: IconTheme) =>
+    invoke<AppConfig>("set_icon_theme", { iconTheme }),
+  finishDockDrag: () => invoke<void>("finish_dock_drag"),
   createHub: () => invoke<Hub>("create_hub"),
   deleteHub: (id: string) => invoke<AppConfig>("delete_hub", { id }),
   renameHub: (id: string, name: string) =>

@@ -1,3 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+<svg data-tone="emerald" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+  <rect class="hi-fill" x="2.5" y="2.5" width="19" height="19" rx="5.5"/>
+  <path class="hi-detail" d="M22 12h-4l-3 9L9 3l-3 9H2"/>
 </svg>

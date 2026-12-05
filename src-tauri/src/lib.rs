@@ -4,19 +4,18 @@ mod icons;
 
 use std::sync::Mutex;
 
-use config::{AppConfig, Hub, MenuItem, MAX_PER_RING, ORB_SIZE};
+use config::{AppConfig, Hub, MenuItem, DOCK_GAP, DOCK_GRIP, DOCK_INSET, DOCK_MARGIN, DOCK_SLOT_CROSS, DOCK_SLOT_MAIN, MAX_PER_RING, ORB_SIZE};
 use serde::Serialize;
 use tauri::menu::{Menu, MenuItem as TrayMenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_autostart::MacosLauncher;
 
 const PIE_WIDTH: u32 = 400;
 const PIE_HEIGHT: u32 = 430;
-const PIE_SAFE_RADIUS: f64 = 180.0;
 const SETTINGS_WIDTH: f64 = 560.0;
 const SETTINGS_HEIGHT: f64 = 780.0;
 const SETTINGS_MIN_WIDTH: f64 = 480.0;
@@ -41,6 +40,8 @@ struct PieSession {
     center_y: f64,
     width: f64,
     height: f64,
+    dock_side: Option<String>,
+    icon_theme: String,
 }
 
 #[tauri::command]
@@ -51,6 +52,78 @@ fn get_config(state: tauri::State<AppState>) -> AppConfig {
 #[tauri::command]
 fn get_icon(path: String) -> Result<String, String> {
     icons::get_icon_data_url(&path)
+}
+
+#[tauri::command]
+fn set_dock_layout(
+    app: AppHandle,
+    state: tauri::State<AppState>,
+    dock_mode: bool,
+    dock_orientation: String,
+) -> Result<AppConfig, String> {
+    let cloned = {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.dock_mode = dock_mode;
+        cfg.dock_orientation = if dock_orientation == "vertical" {
+            "vertical".to_string()
+        } else {
+            "horizontal".to_string()
+        };
+        config::save(&cfg)?;
+        cfg.clone()
+    };
+    sync_orbs(&app);
+    let _ = app.emit("config-updated", cloned.clone());
+    Ok(cloned)
+}
+
+#[tauri::command]
+fn finish_dock_drag(app: AppHandle, state: tauri::State<AppState>) -> Result<(), String> {
+    let win = app.get_webview_window("dock").ok_or("missing dock")?;
+    let pos = win.outer_position().map_err(|e| e.to_string())?;
+    let size = win.outer_size().map_err(|e| e.to_string())?;
+    let cx = pos.x + size.width as i32 / 2;
+    let cy = pos.y + size.height as i32 / 2;
+    let monitors = app.available_monitors().map_err(|e| e.to_string())?;
+    let found = monitors.iter().enumerate().find(|(_, m)| {
+        let p = m.position();
+        let s = m.size();
+        cx >= p.x && cy >= p.y && cx < p.x + s.width as i32 && cy < p.y + s.height as i32
+    });
+    let (idx, mon) = match found {
+        Some((i, m)) => (i as u32, m.clone()),
+        None => (0, app.primary_monitor().ok().flatten().ok_or("No monitor")?),
+    };
+    let p = mon.position();
+    let s = mon.size();
+    let rx = ((cx - p.x) as f64 / s.width as f64).clamp(0.04, 0.96);
+    let ry = ((cy - p.y) as f64 / s.height as f64).clamp(0.04, 0.96);
+    let mut cfg = state.config.lock().unwrap();
+    cfg.dock_x = rx;
+    cfg.dock_y = ry;
+    cfg.dock_monitor = idx;
+    config::save(&cfg)?;
+    Ok(())
+}
+
+#[tauri::command]
+fn set_icon_theme(
+    app: AppHandle,
+    state: tauri::State<AppState>,
+    icon_theme: String,
+) -> Result<AppConfig, String> {
+    let cloned = {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.icon_theme = match icon_theme.as_str() {
+            "neon" => "neon".to_string(),
+            "glyph" => "glyph".to_string(),
+            _ => "fluent".to_string(),
+        };
+        config::save(&cfg)?;
+        cfg.clone()
+    };
+    let _ = app.emit("config-updated", cloned.clone());
+    Ok(cloned)
 }
 
 #[tauri::command]
@@ -79,7 +152,7 @@ async fn create_hub(app: AppHandle, state: tauri::State<'_, AppState>) -> Result
     let offset = (n as f64 * 0.07) % 0.45;
     let hub = Hub {
         id: uuid::Uuid::new_v4().to_string(),
-        name: format!("Hub {n}"),
+        name: format!("Halo {n}"),
         icon: None,
         accent: cfg.accent.clone(),
         x: 0.82,
@@ -94,7 +167,7 @@ async fn create_hub(app: AppHandle, state: tauri::State<'_, AppState>) -> Result
     // WebView construction must coordinate with Tauri's main loop. Keeping
     // this command async prevents the IPC handler from monopolizing that loop
     // while the new orb is initialized.
-    spawn_orb(&app, &hub)?;
+    sync_orbs(&app);
     let _ = app.emit("config-updated", get_config_snapshot(&app));
     let _ = open_pie_inner(&app, &hub.id, true);
     Ok(hub)
@@ -114,6 +187,7 @@ fn delete_hub(
     if let Some(win) = app.get_webview_window(&orb_label(&id)) {
         let _ = win.close();
     }
+    sync_orbs(&app);
     let _ = close_pie_inner(&app);
     let cfg = get_config_snapshot(&app);
     let _ = app.emit("config-updated", cfg.clone());
@@ -132,7 +206,7 @@ fn rename_hub(
         let hub = config::find_hub_mut(&mut cfg, &id)?;
         hub.name = name.trim().chars().take(24).collect();
         if hub.name.is_empty() {
-            hub.name = "Hub".into();
+            hub.name = "Halo".into();
         }
         config::save(&cfg)?;
     }
@@ -430,7 +504,7 @@ fn open_settings(app: AppHandle) -> Result<(), String> {
         return Ok(());
     }
     let win = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("index.html".into()))
-        .title("Orbit Settings")
+        .title("Halo Settings")
         .inner_size(SETTINGS_WIDTH, SETTINGS_HEIGHT)
         .min_inner_size(SETTINGS_MIN_WIDTH, SETTINGS_MIN_HEIGHT)
         .resizable(true)
@@ -618,10 +692,19 @@ fn pie_session_from(
     let width = size.width as f64 / scale;
     let height = size.height as f64 / scale;
     let (raw_cx, raw_cy) = orb_center_in_pie(app, id).unwrap_or((width / 2.0, height / 2.0));
-    // If a hub sits against a monitor edge, detach the ring slightly from the
-    // orb rather than rendering half of the menu off-screen.
-    let cx = raw_cx.clamp(PIE_SAFE_RADIUS, width - PIE_SAFE_RADIUS);
-    let cy = raw_cy.clamp(PIE_SAFE_RADIUS, height - 245.0);
+    // Keep the pie center anchored to the orb/dock slot; the frontend adapts
+    // the opening arc to fit within the monitor bounds near edges and corners.
+    let cx = raw_cx.clamp(68.0, (width - 68.0).max(68.0));
+    let cy = raw_cy.clamp(68.0, (height - 68.0).max(68.0));
+    let dock_side = if cfg.dock_mode {
+        if cfg.dock_orientation == "vertical" {
+            Some(if cx < width / 2.0 { "left" } else { "right" }.to_string())
+        } else {
+            Some(if cy < height / 2.0 { "top" } else { "bottom" }.to_string())
+        }
+    } else {
+        None
+    };
     Ok(PieSession {
         accent: hub.accent.clone(),
         hub,
@@ -632,18 +715,46 @@ fn pie_session_from(
         center_y: cy,
         width,
         height,
+        dock_side,
+        icon_theme: cfg.icon_theme.clone(),
     })
 }
 
 fn orb_center_in_pie(app: &AppHandle, id: &str) -> Option<(f64, f64)> {
-    let orb = app.get_webview_window(&orb_label(id))?;
+    let cfg = get_config_snapshot(app);
     let pie = app.get_webview_window("pie")?;
+    let pie_pos = pie.outer_position().ok()?;
+    let pie_scale = pie.scale_factor().ok()?;
+    if cfg.dock_mode {
+        if let Some(dock) = app.get_webview_window("dock") {
+            let idx = cfg.hubs.iter().position(|h| h.id == id)?;
+            let dock_pos = dock.outer_position().ok()?;
+            let dock_scale = dock.scale_factor().ok()?;
+            let main = DOCK_MARGIN
+                + DOCK_INSET
+                + DOCK_GRIP
+                + DOCK_GAP
+                + (idx as f64) * (DOCK_SLOT_MAIN + DOCK_GAP)
+                + DOCK_SLOT_MAIN / 2.0;
+            let cross = DOCK_MARGIN + DOCK_INSET + DOCK_SLOT_CROSS / 2.0;
+            let (lx, ly) = if cfg.dock_orientation == "vertical" {
+                (cross, main)
+            } else {
+                (main, cross)
+            };
+            let screen_x = dock_pos.x as f64 + lx * dock_scale;
+            let screen_y = dock_pos.y as f64 + ly * dock_scale;
+            return Some((
+                (screen_x - pie_pos.x as f64) / pie_scale,
+                (screen_y - pie_pos.y as f64) / pie_scale,
+            ));
+        }
+    }
+    let orb = app.get_webview_window(&orb_label(id))?;
     let orb_pos = orb.outer_position().ok()?;
     let orb_size = orb.outer_size().ok()?;
-    let pie_pos = pie.outer_position().ok()?;
-    let scale = pie.scale_factor().ok()?;
-    let cx = (orb_pos.x + orb_size.width as i32 / 2 - pie_pos.x) as f64 / scale;
-    let cy = (orb_pos.y + orb_size.height as i32 / 2 - pie_pos.y) as f64 / scale;
+    let cx = (orb_pos.x + orb_size.width as i32 / 2 - pie_pos.x) as f64 / pie_scale;
+    let cy = (orb_pos.y + orb_size.height as i32 / 2 - pie_pos.y) as f64 / pie_scale;
     Some((cx, cy))
 }
 
@@ -652,7 +763,7 @@ fn ensure_pie_window(app: &AppHandle) -> Result<WebviewWindow, String> {
         return Ok(win);
     }
     let win = WebviewWindowBuilder::new(app, "pie", WebviewUrl::App("index.html".into()))
-        .title("Orbit")
+        .title("Halo")
         .decorations(false)
         .transparent(true)
         .shadow(false)
@@ -734,6 +845,7 @@ fn open_pie_inner(app: &AppHandle, id: &str, edit: bool) -> Result<(), String> {
 
     let session = pie_session_from(app, id, edit, None)?;
     *app.state::<AppState>().last_session.lock().unwrap() = Some(session.clone());
+    let _ = app.emit("pie-state", Some(id.to_string()));
     let _ = pie.emit("pie-session", session);
     Ok(())
 }
@@ -743,6 +855,7 @@ fn close_pie_inner(app: &AppHandle) -> Result<(), String> {
         let _ = pie.hide();
     }
     *app.state::<AppState>().pie_hub.lock().unwrap() = None;
+    let _ = app.emit("pie-state", None::<String>);
     Ok(())
 }
 
@@ -750,7 +863,13 @@ fn monitor_for_orb(
     app: &AppHandle,
     id: &str,
 ) -> Option<(PhysicalPosition<i32>, PhysicalSize<u32>)> {
-    let orb = app.get_webview_window(&orb_label(id))?;
+    let cfg = get_config_snapshot(app);
+    let orb = if cfg.dock_mode {
+        app.get_webview_window("dock")
+            .or_else(|| app.get_webview_window(&orb_label(id)))?
+    } else {
+        app.get_webview_window(&orb_label(id))?
+    };
     let pos = orb.outer_position().ok()?;
     let size = orb.outer_size().ok()?;
     let cx = pos.x + size.width as i32 / 2;
@@ -826,8 +945,94 @@ fn position_orb(app: &AppHandle, hub: &Hub) -> Result<(), String> {
     Ok(())
 }
 
+fn dock_dimensions(cfg: &AppConfig) -> (f64, f64) {
+    let count = cfg.hubs.len().max(1) as f64;
+    let main = DOCK_MARGIN * 2.0
+        + DOCK_INSET * 2.0
+        + DOCK_GRIP
+        + DOCK_GAP
+        + count * DOCK_SLOT_MAIN
+        + (count - 1.0) * DOCK_GAP;
+    let cross = DOCK_MARGIN * 2.0 + DOCK_INSET * 2.0 + DOCK_SLOT_CROSS;
+    if cfg.dock_orientation == "vertical" {
+        (cross, main)
+    } else {
+        (main, cross)
+    }
+}
+
+fn position_dock(app: &AppHandle, win: &WebviewWindow, cfg: &AppConfig) -> Result<(), String> {
+    let (w, h) = dock_dimensions(cfg);
+    let _ = win.set_size(LogicalSize::new(w, h));
+    let monitors = app.available_monitors().map_err(|e| e.to_string())?;
+    let mon = monitors
+        .get(cfg.dock_monitor as usize)
+        .cloned()
+        .or_else(|| app.primary_monitor().ok().flatten())
+        .ok_or("No monitor")?;
+    let pos = mon.position();
+    let size = mon.size();
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let w_px = (w * scale).round() as i32;
+    let h_px = (h * scale).round() as i32;
+    let x = pos.x + ((size.width as f64 * cfg.dock_x) as i32) - w_px / 2;
+    let y = pos.y + ((size.height as f64 * cfg.dock_y) as i32) - h_px / 2;
+    let (x, y) = desktop::clamp_to_virtual(x, y, w_px, h_px);
+    let _ = desktop::move_orb_physical(win, x, y);
+    Ok(())
+}
+
+fn sync_dock(app: &AppHandle, cfg: &AppConfig) -> Result<(), String> {
+    if cfg.hubs.is_empty() {
+        if let Some(win) = app.get_webview_window("dock") {
+            let _ = win.close();
+        }
+        return Ok(());
+    }
+    if let Some(win) = app.get_webview_window("dock") {
+        position_dock(app, &win, cfg)?;
+        return Ok(());
+    }
+    let (w, h) = dock_dimensions(cfg);
+    let win = WebviewWindowBuilder::new(app, "dock", WebviewUrl::App("index.html".into()))
+        .title("Halo Dock")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .skip_taskbar(true)
+        .always_on_top(false)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .closable(false)
+        .position(-10_000.0, -10_000.0)
+        .visible(true)
+        .focused(false)
+        .accept_first_mouse(true)
+        .drag_and_drop(true)
+        .inner_size(w, h)
+        .build()
+        .map_err(|e| e.to_string())?;
+    position_dock(app, &win, cfg)?;
+    let _ = desktop::apply_tool_window(&win);
+    let _ = win.show();
+    Ok(())
+}
+
 fn sync_orbs(app: &AppHandle) {
     let cfg = get_config_snapshot(app);
+    if cfg.dock_mode {
+        for (label, win) in app.webview_windows() {
+            if label.starts_with("orb-") {
+                let _ = win.close();
+            }
+        }
+        let _ = sync_dock(app, &cfg);
+        return;
+    }
+    if let Some(win) = app.get_webview_window("dock") {
+        let _ = win.close();
+    }
     let wanted: Vec<String> = cfg.hubs.iter().map(|h| orb_label(&h.id)).collect();
     for (label, win) in app.webview_windows() {
         if label.starts_with("orb-") && !wanted.contains(&label) {
@@ -840,17 +1045,17 @@ fn sync_orbs(app: &AppHandle) {
 }
 
 fn build_tray(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let new_hub = TrayMenuItem::with_id(app, "new_hub", "New hub", true, None::<&str>)?;
-    let settings = TrayMenuItem::with_id(app, "settings", "Open Orbit", true, None::<&str>)?;
+    let new_hub = TrayMenuItem::with_id(app, "new_hub", "New halo", true, None::<&str>)?;
+    let settings = TrayMenuItem::with_id(app, "settings", "Open Halo", true, None::<&str>)?;
     let config_folder =
         TrayMenuItem::with_id(app, "open_config", "Open config folder", true, None::<&str>)?;
     let sep = PredefinedMenuItem::separator(app)?;
-    let quit = TrayMenuItem::with_id(app, "quit", "Quit Orbit", true, None::<&str>)?;
+    let quit = TrayMenuItem::with_id(app, "quit", "Quit Halo", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&new_hub, &settings, &config_folder, &sep, &quit])?;
 
     let mut builder = TrayIconBuilder::new()
         .menu(&menu)
-        .tooltip("Orbit")
+        .tooltip("Halo")
         .on_tray_icon_event(|tray, event| {
             if matches!(
                 event,
@@ -923,6 +1128,9 @@ pub fn run() {
             get_config,
             get_icon,
             save_settings,
+            set_dock_layout,
+            set_icon_theme,
+            finish_dock_drag,
             create_hub,
             delete_hub,
             rename_hub,
@@ -974,5 +1182,5 @@ pub fn run() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("error while running Orbit");
+        .expect("error while running Halo");
 }

@@ -9,6 +9,33 @@ pub const DEFAULT_ACCENT: &str = "#7EB8D4";
 fn default_auto_update() -> bool {
     true
 }
+
+fn default_dock_mode() -> bool {
+    true
+}
+
+fn default_dock_orientation() -> String {
+    "horizontal".to_string()
+}
+
+fn default_dock_x() -> f64 {
+    0.5
+}
+
+fn default_dock_y() -> f64 {
+    0.1
+}
+
+fn default_icon_theme() -> String {
+    "fluent".to_string()
+}
+
+pub const DOCK_MARGIN: f64 = 48.0;
+pub const DOCK_INSET: f64 = 8.0;
+pub const DOCK_GRIP: f64 = 20.0;
+pub const DOCK_SLOT_MAIN: f64 = 70.0;
+pub const DOCK_SLOT_CROSS: f64 = 72.0;
+pub const DOCK_GAP: f64 = 6.0;
 // Leave enough transparent room for the orb's animated glow. A circular native
 // window region clipped both the glow and, on some WebView2 versions, the orb.
 pub const ORB_SIZE: f64 = 92.0;
@@ -20,6 +47,18 @@ pub struct AppConfig {
     pub accent: String,
     #[serde(default = "default_auto_update")]
     pub auto_update: bool,
+    #[serde(default = "default_dock_mode")]
+    pub dock_mode: bool,
+    #[serde(default = "default_dock_orientation")]
+    pub dock_orientation: String,
+    #[serde(default = "default_dock_x")]
+    pub dock_x: f64,
+    #[serde(default = "default_dock_y")]
+    pub dock_y: f64,
+    #[serde(default)]
+    pub dock_monitor: u32,
+    #[serde(default = "default_icon_theme")]
+    pub icon_theme: String,
     pub hubs: Vec<Hub>,
 }
 
@@ -65,6 +104,12 @@ impl Default for AppConfig {
             dwell_ms: DEFAULT_DWELL_MS,
             accent: DEFAULT_ACCENT.to_string(),
             auto_update: true,
+            dock_mode: true,
+            dock_orientation: "horizontal".to_string(),
+            dock_x: 0.5,
+            dock_y: 0.1,
+            dock_monitor: 0,
+            icon_theme: "fluent".to_string(),
             hubs: Vec::new(),
         }
     }
@@ -72,7 +117,11 @@ impl Default for AppConfig {
 
 pub fn app_dir() -> Result<PathBuf, String> {
     let base = dirs::data_dir().ok_or("Could not resolve AppData")?;
-    let dir = base.join("Orbit");
+    let dir = base.join("Halo");
+    let legacy = base.join("Orbit");
+    if !dir.exists() && legacy.exists() {
+        let _ = fs::rename(&legacy, &dir);
+    }
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     fs::create_dir_all(dir.join("icons")).map_err(|e| e.to_string())?;
     Ok(dir)

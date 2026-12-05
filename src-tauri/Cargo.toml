@@ -1,7 +1,7 @@
 [package]
-name = "orbit"
-version = "0.4.3"
-description = "Desktop hub orbs for launching shortcuts"
+name = "halo"
+version = "0.5.0"
+description = "Desktop halos for launching shortcuts"
 authors = ["aHash97"]
 edition = "2021"
 license = "MIT"
@@ -9,7 +9,7 @@ homepage = "https://github.com/aHash97/orbit-desktop"
 repository = "https://github.com/aHash97/orbit-desktop"
 
 [lib]
-name = "orbit_lib"
+name = "halo_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -41,6 +41,12 @@ windows = { version = "0.58", features = [
   "Win32_System_Com",
   "Win32_UI_Shell_Common",
 ] }
+
+[profile.dev]
+debug = 1
+
+[profile.dev.package."*"]
+debug = false
 
 [profile.release]
 codegen-units = 1

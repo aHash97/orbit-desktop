@@ -29,10 +29,19 @@ export type Hub = {
   items: MenuItem[];
 };
 
+export type DockOrientation = "horizontal" | "vertical";
+export type IconTheme = "fluent" | "neon" | "glyph";
+
 export type AppConfig = {
   dwellMs: number;
   accent: string;
   autoUpdate: boolean;
+  dockMode: boolean;
+  dockOrientation: DockOrientation;
+  dockX: number;
+  dockY: number;
+  dockMonitor: number;
+  iconTheme: IconTheme;
   hubs: Hub[];
 };
 
@@ -46,8 +55,9 @@ export type PieSession = {
   centerY: number;
   width: number;
   height: number;
+  dockSide?: "top" | "bottom" | "left" | "right" | null;
+  iconTheme?: IconTheme;
 };
-
 
 export function isFolder(item: MenuItem): item is FolderItem {
   return item.type === "folder";

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Orbit",
-  "version": "0.4.3",
-  "identifier": "com.orbit.app",
+  "productName": "Halo",
+  "version": "0.5.0",
+  "identifier": "com.halo.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Orbit",
+        "title": "Halo",
         "visible": false,
         "skipTaskbar": true,
         "decorations": false,
@@ -43,8 +43,8 @@
         "installMode": "currentUser"
       }
     },
-    "shortDescription": "Desktop hub orbs for launching shortcuts",
-    "longDescription": "Orbit plants glass hub orbs on your Windows desktop. Hover a hub to open a smoked-glass pie menu, drill into folders, and launch shortcuts with a click."
+    "shortDescription": "Desktop halos for launching shortcuts",
+    "longDescription": "Halo plants smoked-glass halos and a unified desktop dock on Windows. Hover a halo to open a radial pie menu, drill into folders, and launch shortcuts with a click."
   },
   "plugins": {
     "updater": {

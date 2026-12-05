@@ -18,14 +18,28 @@ import {
 import {
   INNER_R,
   OUTER_R,
+  computeSafeArc,
+  fanBackdropPath,
   hitCenter,
   hitWedge,
   layoutWedges,
+  maxRingOuterR,
   polar,
   wedgePath,
 } from "./geometry";
 import { Icon } from "../ui/Icon";
 import { BUILTIN_HUB_ICONS, HubIcon } from "../ui/HubIcon";
+import {
+  ArrowLeftIcon,
+  CheckIcon,
+  CloseIcon,
+  FolderOpenIcon,
+  ImageIcon,
+  PencilIcon,
+  PlusIcon,
+  SlidersIcon,
+  TrashIcon,
+} from "../ui/UiIcons";
 
 type Ctx = { x: number; y: number; index: number | "center" | "empty" };
 type CenterDrag = {
@@ -129,7 +143,25 @@ export function PieApp() {
   const items = hub ? itemsAtPath(hub.items, path) : [];
   const plus = edit && items.length < MAX_PER_RING;
   const visualCount = Math.max(items.length + (plus ? 1 : 0), items.length === 0 && edit ? 1 : 0);
-  const wedges = useMemo(() => layoutWedges(visualCount || 1), [visualCount]);
+  const safeArc = useMemo(
+    () =>
+      session
+        ? computeSafeArc(
+            session.centerX,
+            session.centerY,
+            session.width,
+            session.height,
+            OUTER_R + 18,
+            8,
+            session.dockSide,
+          )
+        : null,
+    [session],
+  );
+  const wedges = useMemo(
+    () => layoutWedges(visualCount || 1, safeArc ?? undefined),
+    [visualCount, safeArc],
+  );
 
   sessionRef.current = session;
   itemsRef.current = items;
@@ -197,7 +229,7 @@ export function PieApp() {
       const selected = await open({
         multiple: true,
         directory: false,
-        title: "Add shortcuts to Orbit",
+        title: "Add shortcuts to Halo",
         filters: [
           {
             name: "Shortcuts and applications",
@@ -313,7 +345,8 @@ export function PieApp() {
       }
     }
     const dist = Math.hypot(x - session.centerX, y - session.centerY);
-    if (!edit && dist > OUTER_R + 36) {
+    const outerLimit = maxRingOuterR(wedges) + 36;
+    if (!edit && dist > outerLimit) {
       leaveRef.current = window.setTimeout(() => {
         void api.closePie();
       }, 180);
@@ -392,7 +425,7 @@ export function PieApp() {
   async function deleteCurrentHub() {
     if (!hub) return;
     const confirmed = await confirmDialog(`Delete “${hub.name}” and all of its shortcuts?`, {
-      title: "Delete hub",
+      title: "Delete halo",
       kind: "warning",
       okLabel: "Delete",
       cancelLabel: "Cancel",
@@ -413,7 +446,7 @@ export function PieApp() {
     if (!hub) return;
     try {
       applyUpdatedConfig(await api.setHubAccent(hub.id, accent));
-      setNotice("Hub color updated.");
+      setNotice("Halo color updated.");
     } catch (error) {
       setNotice(`Could not update color: ${String(error)}`);
     }
@@ -424,7 +457,7 @@ export function PieApp() {
     try {
       applyUpdatedConfig(await api.setHubIcon(hub.id, id ? `builtin:${id}` : null));
       setIconPicker(false);
-      setNotice(id ? "Hub icon updated." : "Hub icon removed.");
+      setNotice(id ? "Halo icon updated." : "Halo icon removed.");
     } catch (error) {
       setNotice(`Could not update icon: ${String(error)}`);
     }
@@ -437,13 +470,13 @@ export function PieApp() {
       const selected = await open({
         multiple: false,
         directory: false,
-        title: "Choose a hub icon",
+        title: "Choose a halo icon",
         filters: [{ name: "Images", extensions: ["svg", "ico", "jpg", "jpeg", "png"] }],
       });
       if (!selected || Array.isArray(selected)) return;
       applyUpdatedConfig(await api.importHubIcon(hub.id, selected));
       setIconPicker(false);
-      setNotice("Custom hub icon saved.");
+      setNotice("Custom halo icon saved.");
     } catch (error) {
       setNotice(`Could not use that icon: ${String(error)}`);
     } finally {
@@ -470,15 +503,34 @@ export function PieApp() {
   const cy = session.centerY;
   const title = folderNameAtPath(hub, path);
   const emptyEdit = edit && items.length === 0;
+  const isFull = !safeArc || safeArc.isFull;
+  const maxR = emptyEdit ? OUTER_R : maxRingOuterR(wedges);
+  const [emptyX, emptyY] = isFull
+    ? [cx, cy + 76]
+    : polar(cx, cy, 108, safeArc.start + safeArc.span / 2);
+  const controlsX = Math.min(Math.max(cx, 120), Math.max(120, session.width - 120));
+  const controlsTop =
+    cy > session.height - 235
+      ? Math.max(12, cy - maxR - 54)
+      : Math.min(session.height - 46, cy + maxR + 26);
+
+  const isMultiRing = wedges.some((w) => w.ring > 0);
+  const effectiveCount = safeArc && !safeArc.isFull
+    ? Math.round(visualCount * ((Math.PI * 2) / safeArc.span))
+    : items.length;
 
   return (
     <div
+      data-icon-theme={session.iconTheme ?? "fluent"}
       className={`pie-root ${edit ? "edit" : ""} ${centerDragging ? "center-dragging" : ""} ${
         dragId ? "item-dragging" : ""
-      } ${
-        items.length <= 4 ? "sparse" : items.length <= 8 ? "medium" : "dense"
+      } ${isMultiRing ? "multi-ring" : ""} ${
+        effectiveCount <= 4 ? "sparse" : effectiveCount <= 8 ? "medium" : "dense"
       }`}
-      style={{ ["--accent" as string]: session.accent }}
+      style={{
+        ["--accent" as string]: session.accent,
+        transformOrigin: `${cx}px ${cy}px`,
+      }}
       onPointerDown={(ev) => {
         if (
           ev.button === 0 &&
@@ -536,28 +588,55 @@ export function PieApp() {
     >
       <svg className="pie-svg" width="100%" height="100%">
         <defs>
+          <radialGradient id="pie-glass-grad" cx="50%" cy="38%" r="65%">
+            <stop offset="0%" stopColor="rgba(28, 36, 48, 0.88)" />
+            <stop offset="100%" stopColor="rgba(10, 14, 21, 0.86)" />
+          </radialGradient>
+          <radialGradient id="pie-center-grad" cx="50%" cy="35%" r="70%">
+            <stop offset="0%" stopColor="rgba(26, 34, 46, 0.96)" />
+            <stop offset="100%" stopColor="rgba(9, 13, 19, 0.96)" />
+          </radialGradient>
           <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="8" result="b" />
-            <feMerge>
-              <feMergeNode in="b" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
+            <feDropShadow dx="0" dy="8" stdDeviation="10" floodColor="#000000" floodOpacity="0.55" />
           </filter>
         </defs>
-        <circle
-          className="glass-disc"
-          cx={cx}
-          cy={cy}
-          r={OUTER_R + 18}
-          filter="url(#soft)"
-        />
-        {emptyEdit ? (
-          <circle
-            className="empty-ring"
-            cx={cx}
-            cy={cy}
-            r={(INNER_R + OUTER_R) / 2}
+        {isFull ? (
+          <>
+            <circle
+              className="glass-disc"
+              cx={cx}
+              cy={cy}
+              r={OUTER_R + 18}
+              filter="url(#soft)"
+            />
+            <circle
+              className="glass-rim"
+              cx={cx}
+              cy={cy}
+              r={OUTER_R + 16.5}
+            />
+          </>
+        ) : (
+          <path
+            className="glass-disc"
+            d={fanBackdropPath(cx, cy, maxR + 18, safeArc)}
+            filter="url(#soft)"
           />
+        )}
+        {emptyEdit ? (
+          isFull ? (
+            <circle
+              className="empty-ring"
+              cx={cx}
+              cy={cy}
+              r={(INNER_R + OUTER_R) / 2}
+            />
+          ) : (
+            <path
+              className="empty-ring"
+              d={wedgePath(cx, cy, INNER_R + 8, OUTER_R - 8, safeArc.start, safeArc.start + safeArc.span)}
+            />
+          )
         ) : (
           wedges.map((w, i) => {
             const item = items[i];
@@ -569,7 +648,7 @@ export function PieApp() {
                 className={`wedge ${active ? "hot" : ""} ${isPlus ? "plus" : ""} ${
                   item && isFolder(item) ? "folder" : ""
                 }`}
-                d={wedgePath(cx, cy, INNER_R, OUTER_R, w.a0, w.a1)}
+                d={wedgePath(cx, cy, w.r0, w.r1, w.a0, w.a1)}
                 onPointerDown={(ev) => {
                   if (item && ev.button === 0) {
                     itemDragRef.current = {
@@ -596,7 +675,18 @@ export function PieApp() {
             className="center-hub-icon"
           />
         )}
-        <div className="center-kicker">{path.length ? "Back" : edit ? "Edit" : "Orbit"}</div>
+        <div className="center-kicker">
+          {path.length ? (
+            <>
+              <ArrowLeftIcon size={10} />
+              Back
+            </>
+          ) : edit ? (
+            "Edit"
+          ) : (
+            "Halo"
+          )}
+        </div>
         <div className="center-title">{title}</div>
         {edit && (
           <button
@@ -614,7 +704,10 @@ export function PieApp() {
       </div>
 
       {emptyEdit && (
-        <div className="empty-actions" style={{ left: cx, top: cy + 76 }}>
+        <div
+          className="empty-actions"
+          style={{ left: emptyX, top: emptyY, transform: "translate(-50%, -50%)" }}
+        >
           <button
             type="button"
             className="empty-add"
@@ -624,23 +717,32 @@ export function PieApp() {
               void pickShortcuts();
             }}
           >
-            <span>+</span> Add shortcuts
+            <PlusIcon size={15} />
+            Add shortcuts
           </button>
         </div>
       )}
 
       {notice && <div className="pie-notice">{notice}</div>}
       {edit && !path.length && (
-        <div className="edit-hub-controls">
+        <div
+          className="edit-hub-controls"
+          style={{ left: controlsX, top: controlsTop, bottom: "auto" }}
+        >
           <label title="Hub accent color">
             <span>Color</span>
-            <input
-              type="color"
-              value={hub.accent}
-              onChange={(event) => void chooseAccent(event.target.value)}
-            />
+            <span className="color-swatch">
+              <input
+                type="color"
+                value={hub.accent}
+                onChange={(event) => void chooseAccent(event.target.value)}
+              />
+            </span>
           </label>
-          <button type="button" onClick={() => setIconPicker(true)}>Change hub icon…</button>
+          <button type="button" onClick={() => setIconPicker(true)}>
+            <ImageIcon size={12} />
+            Halo icon…
+          </button>
         </div>
       )}
       {filesOver && (
@@ -653,11 +755,7 @@ export function PieApp() {
         wedges.map((w, i) => {
           const item = items[i];
           const isPlus = plus && i === items.length;
-          // Position the complete icon + label block in the middle of the annulus.
-          // The previous radius treated this as the icon's center even though CSS
-          // centers the full stack, which pushed the outer half through the rim.
-          const itemRadius = items.length <= 4 ? 110 : items.length <= 8 ? 112 : 114;
-          const [lx, ly] = polar(cx, cy, itemRadius, w.mid);
+          const [lx, ly] = polar(cx, cy, w.iconR, w.mid);
           return (
             <div
               key={item?.id ?? `plus-label-${i}`}
@@ -669,12 +767,13 @@ export function PieApp() {
               {item ? (
                 <>
                   <Icon item={item} />
-                  {isFolder(item) && <span className="folder-pip" />}
                   <span className="wedge-name">{item.name}</span>
                 </>
               ) : isPlus ? (
                 <>
-                  <span className="plus-mark">+</span>
+                  <span className="plus-mark">
+                    <PlusIcon size={20} />
+                  </span>
                   <span className="wedge-name">Add files</span>
                 </>
               ) : null}
@@ -685,26 +784,50 @@ export function PieApp() {
       {ctx && (
         <ul
           className="ctx"
-          style={{ left: ctx.x, top: ctx.y }}
+          style={{
+            left: Math.min(ctx.x, Math.max(12, session.width - 196)),
+            top: Math.min(ctx.y, Math.max(12, session.height - 230)),
+          }}
           onPointerDown={(e) => e.stopPropagation()}
         >
           {ctx.index === "center" && (
             <>
-              <li onClick={() => setRename({ target: "hub", value: hub.name })}>Rename hub</li>
-              <li onClick={() => { setCtx(null); setIconPicker(true); }}>Change hub icon…</li>
-              <li onClick={() => void pickShortcuts()}>Add icon…</li>
-              {!edit && <li onClick={() => void api.openPie(hub.id, true)}>Edit orbit</li>}
-              <li className="danger" onClick={() => void deleteCurrentHub()}>
-                Delete hub
+              <li onClick={() => setRename({ target: "hub", value: hub.name })}>
+                <PencilIcon size={13} /> Rename halo
               </li>
-              <li onClick={() => void api.closePie()}>Done</li>
+              <li onClick={() => { setCtx(null); setIconPicker(true); }}>
+                <ImageIcon size={13} /> Change halo icon…
+              </li>
+              <li onClick={() => void pickShortcuts()}>
+                <PlusIcon size={13} /> Add icon…
+              </li>
+              {!edit && (
+                <li onClick={() => void api.openPie(hub.id, true)}>
+                  <SlidersIcon size={13} /> Edit halo
+                </li>
+              )}
+              <li className="ctx-sep" aria-hidden="true" />
+              <li className="danger" onClick={() => void deleteCurrentHub()}>
+                <TrashIcon size={13} /> Delete halo
+              </li>
+              <li onClick={() => void api.closePie()}>
+                <CheckIcon size={13} /> Done
+              </li>
             </>
           )}
           {ctx.index === "empty" && (
             <>
-              <li onClick={() => void pickShortcuts()}>Add icon…</li>
-              {!edit && <li onClick={() => void api.openPie(hub.id, true)}>Edit orbit</li>}
-              <li onClick={() => void api.closePie()}>Done</li>
+              <li onClick={() => void pickShortcuts()}>
+                <PlusIcon size={13} /> Add icon…
+              </li>
+              {!edit && (
+                <li onClick={() => void api.openPie(hub.id, true)}>
+                  <SlidersIcon size={13} /> Edit halo
+                </li>
+              )}
+              <li onClick={() => void api.closePie()}>
+                <CheckIcon size={13} /> Done
+              </li>
             </>
           )}
           {typeof ctx.index === "number" && items[ctx.index] && (
@@ -718,20 +841,37 @@ export function PieApp() {
                   })
                 }
               >
-                Rename icon
+                <PencilIcon size={13} /> Rename icon
               </li>
-              <li className="danger" onClick={() => void removeAt(ctx.index as number)}>Delete icon</li>
               {isFolder(items[ctx.index]) && (
-                <li onClick={() => drill(ctx.index as number)}>Open folder</li>
+                <li onClick={() => drill(ctx.index as number)}>
+                  <FolderOpenIcon size={13} /> Open folder
+                </li>
               )}
-              <li onClick={() => void pickShortcuts()}>Add icon…</li>
-              {!edit && <li onClick={() => void api.openPie(hub.id, true)}>Edit orbit</li>}
+              <li onClick={() => void pickShortcuts()}>
+                <PlusIcon size={13} /> Add icon…
+              </li>
+              {!edit && (
+                <li onClick={() => void api.openPie(hub.id, true)}>
+                  <SlidersIcon size={13} /> Edit halo
+                </li>
+              )}
+              <li className="ctx-sep" aria-hidden="true" />
+              <li className="danger" onClick={() => void removeAt(ctx.index as number)}>
+                <TrashIcon size={13} /> Delete icon
+              </li>
             </>
           )}
           {typeof ctx.index === "number" && !items[ctx.index] && (
             <>
-              <li onClick={() => void pickShortcuts()}>Add icon…</li>
-              {!edit && <li onClick={() => void api.openPie(hub.id, true)}>Edit orbit</li>}
+              <li onClick={() => void pickShortcuts()}>
+                <PlusIcon size={13} /> Add icon…
+              </li>
+              {!edit && (
+                <li onClick={() => void api.openPie(hub.id, true)}>
+                  <SlidersIcon size={13} /> Edit halo
+                </li>
+              )}
             </>
           )}
         </ul>
@@ -765,16 +905,26 @@ export function PieApp() {
         >
           <div className="icon-picker-heading">
             <div>
-              <strong>Hub icon</strong>
-              <span>Choose a built-in icon or use your own.</span>
+              <strong>Halo icon</strong>
+              <span>Choose a built-in icon or import your own image.</span>
             </div>
-            <button type="button" className="icon-picker-close" onClick={() => setIconPicker(false)}>
-              ×
+            <button
+              type="button"
+              className="btn btn-icon btn-ghost"
+              aria-label="Close icon picker"
+              onClick={() => setIconPicker(false)}
+            >
+              <CloseIcon size={16} />
             </button>
           </div>
           <div className="icon-picker-actions">
-            <button type="button" onClick={() => void chooseBuiltinIcon(null)}>No icon</button>
-            <button type="button" onClick={() => void chooseCustomIcon()}>Choose custom…</button>
+            <button type="button" className="btn" onClick={() => void chooseBuiltinIcon(null)}>
+              Use letter
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => void chooseCustomIcon()}>
+              <ImageIcon size={14} />
+              Choose custom…
+            </button>
           </div>
           <div className="icon-picker-scroll">
             {(["Desktop", "Games"] as const).map((category) => (
